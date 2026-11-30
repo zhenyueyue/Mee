@@ -1,0 +1,76 @@
+name: MeeFit
+options:
+  bundleIdPrefix: com.meefit
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1"
+    SUPPORTS_MACCATALYST: NO
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: NO
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+
+targets:
+  MeeFit:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: MeeFit
+        excludes:
+          - "**/*.md"
+      - path: Shared
+    info:
+      path: MeeFit/Info.plist
+      properties:
+        CFBundleDisplayName: MeeFit
+        CFBundleName: MeeFit
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: ""
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSSupportsLiveActivities: true
+        NSHealthShareUsageDescription: "MeeFit 需要读取您的健康与体能数据，以便 AI 分身与外部 Agent 更精准地评估恢复状态并调整训练计划。"
+        NSHealthUpdateUsageDescription: "MeeFit 需要将您的力量训练记录与消耗热量写入 Apple 健康。"
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.meefit.app
+        INFOPLIST_FILE: MeeFit/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: MeeFitWidgets
+        embed: true
+
+  MeeFitWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: MeeFitWidgets
+      - path: Shared
+    info:
+      path: MeeFitWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: MeeFitWidgets
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.meefit.app.widgets
+        INFOPLIST_FILE: MeeFitWidgets/Info.plist
+        SKIP_INSTALL: YES

@@ -1,0 +1,70 @@
+name: Build iOS IPA (MeeFit)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app (Release)
+        run: |
+          xcodebuild \
+            -project MeeFit.xcodeproj \
+            -scheme MeeFit \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package unsigned .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/MeeFit.app Payload/
+          zip -r MeeFit-unsigned.ipa Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MeeFit-iOS-IPA
+          path: MeeFit-unsigned.ipa
+          retention-days: 14
+
+      - name: Build iOS Simulator app (for Appetize.io online preview)
+        run: |
+          xcodebuild \
+            -project MeeFit.xcodeproj \
+            -scheme MeeFit \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-sim \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package Simulator .zip (Appetize.io format)
+        run: |
+          cd build-sim/Build/Products/Debug-iphonesimulator
+          zip -r "${{ github.workspace }}/MeeFit-Simulator.zip" MeeFit.app
+
+      - name: Upload Simulator Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MeeFit-Simulator-Appetize
+          path: MeeFit-Simulator.zip
+          retention-days: 14
