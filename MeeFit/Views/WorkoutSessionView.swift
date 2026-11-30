@@ -1,17 +1,18 @@
 import SwiftUI
 import Combine
 
-/// 训练执行页 + 完成庆祝页（1:1 复刻图 1 大圆环计时交互 & 图 3 彩纸蓝卡庆祝态）
+/// 训练执行页：做组态（大尺寸小人动态动作演示 + 简洁记录栏）⇄ 组间休息态（小人放松 + Mee 大圆环倒计时）⇄ 完成庆祝态
 struct WorkoutSessionView: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var store: MeeFitStore
     let sessionId: String
+    var initialExerciseIndex: Int = 0
 
     @State private var currentExerciseIndex: Int = 0
     @State private var remainingSeconds: Int = 90
     @State private var totalRestSeconds: Int = 90
-    @State private var isTimerRunning: Bool = false
     @State private var isResting: Bool = false
+    @State private var isRestPaused: Bool = false
     @State private var editableWeightKg: Double = 20
     @State private var showCelebration: Bool = false
     @State private var hapticSuccessTrigger = 0
@@ -19,7 +20,7 @@ struct WorkoutSessionView: View {
     private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var session: WorkoutSessionPlan? {
-        store.plan.sessions.first(where: { $0.id == sessionId })
+        store.session(byId: sessionId)
     }
 
     private var currentExercise: ExerciseItem? {
@@ -33,30 +34,40 @@ struct WorkoutSessionView: View {
 
             if showCelebration {
                 celebrationContent
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            } else if isResting {
+                restingContent
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
             } else {
-                activeWorkoutContent
+                workingSetContent
+                    .transition(.opacity)
             }
         }
+        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: isResting)
+        .animation(.spring(response: 0.45, dampingFraction: 0.82), value: showCelebration)
         .sensoryFeedback(.success, trigger: hapticSuccessTrigger)
         .onAppear {
+            currentExerciseIndex = initialExerciseIndex
             loadCurrentExerciseDefaults()
         }
         .onDisappear {
             LiveActivityManager.shared.endWorkoutActivity()
         }
         .onReceive(ticker) { _ in
-            guard isTimerRunning else { return }
+            guard isResting && !isRestPaused else { return }
             if remainingSeconds > 0 {
                 remainingSeconds -= 1
             } else {
-                isTimerRunning = false
-                isResting = false
+                // 休息结束，自动震动并切回「做组中」
                 hapticSuccessTrigger += 1
+                isResting = false
+                isRestPaused = false
+                syncLiveActivity()
             }
         }
     }
 
-    // MARK: - 顶部多段式进度条（对应图 3 顶部）
+    // MARK: - 顶部多段式进度条
     private var topProgressBar: some View {
         HStack(spacing: 12) {
             Button {
@@ -83,62 +94,84 @@ struct WorkoutSessionView: View {
         .padding(.top, 8)
     }
 
-    // MARK: - 训练执行主界面（图 1 复刻）
-    private var activeWorkoutContent: some View {
+    // MARK: - 状态 A：正在做组（上方大尺寸小人动态动作演示，下方精简发力与记录栏，无倒计时干扰）
+    private var workingSetContent: some View {
         VStack(spacing: 0) {
             topProgressBar
 
-            Spacer(minLength: 10)
-
-            // 居中 AI Twin 动作演示
             if let exercise = currentExercise {
-                VStack(spacing: 6) {
-                    AITwinAvatarView(
-                        appearance: store.appearance,
-                        pose: isResting ? .idle : exercise.pose,
-                        size: 205
-                    )
+                Spacer(minLength: 8)
+
+                // 上半区大舞台：循环运动演示 + 肌群 & 节奏提示
+                VStack(spacing: 10) {
                     Text(exercise.targetMuscle)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(MeeTheme.brandBlue)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(MeeTheme.softBlueFill)
-                        .clipShape(Capsule())
-                }
-            }
-
-            Spacer(minLength: 12)
-
-            // 下半区大圆角白色浮层卡片（1:1 对齐图 1）
-            if let exercise = currentExercise {
-                VStack(spacing: 16) {
-                    // 🔊 语音开关胶囊
-                    Button {
-                        store.voiceEnabled.toggle()
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: store.voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                                .font(.system(size: 12, weight: .semibold))
-                            Text(store.voiceEnabled ? "语音开" : "已静音")
-                                .font(.system(size: 12, weight: .bold))
-                        }
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
                         .foregroundStyle(MeeTheme.brandBlue)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
                         .background(MeeTheme.softBlueFill)
                         .clipShape(Capsule())
+
+                    AITwinAvatarView(
+                        appearance: store.appearance,
+                        pose: exercise.pose,
+                        size: 255,
+                        isAnimating: true
+                    )
+
+                    HStack(spacing: 6) {
+                        Image(systemName: "metronome.fill")
+                            .font(.system(size: 12))
+                        Text(exercise.tempoHint)
+                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    }
+                    .foregroundStyle(MeeTheme.textSecondary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(Color.white.opacity(0.85))
+                    .clipShape(Capsule())
+                }
+
+                Spacer(minLength: 14)
+
+                // 下半区精简发力记录卡片（不含倒计时环）
+                VStack(spacing: 16) {
+                    HStack {
+                        Text("第 \(min(exercise.completedSets + 1, exercise.sets)) / \(exercise.sets) 组")
+                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .foregroundStyle(MeeTheme.brandBlue)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(MeeTheme.softBlueFill)
+                            .clipShape(Capsule())
+
+                        Spacer()
+
+                        Button {
+                            store.voiceEnabled.toggle()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: store.voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(store.voiceEnabled ? "语音开" : "静音")
+                                    .font(.system(size: 11, weight: .bold))
+                            }
+                            .foregroundStyle(MeeTheme.brandBlue)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(MeeTheme.softBlueFill)
+                            .clipShape(Capsule())
+                        }
                     }
 
-                    // 动作大标题 + 组数与负重微调
                     VStack(spacing: 6) {
-                        Text(isResting ? "组间休息，调整呼吸！" : exercise.name)
+                        Text(exercise.name)
                             .font(.system(size: 26, weight: .bold, design: .rounded))
                             .foregroundStyle(MeeTheme.textPrimary)
                             .multilineTextAlignment(.center)
 
-                        Text("第 \(min(exercise.completedSets + 1, exercise.sets)) / \(exercise.sets) 组 · \(exercise.targetSpecText)")
-                            .font(.system(size: 14, weight: .semibold))
+                        Text(exercise.targetSpecText)
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
                             .foregroundStyle(MeeTheme.textSecondary)
 
                         Text(exercise.coachingCue)
@@ -146,88 +179,38 @@ struct WorkoutSessionView: View {
                             .foregroundStyle(MeeTheme.textSecondary)
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
-                            .padding(.horizontal, 8)
+                            .padding(.top, 2)
                     }
 
-                    // 专业健身微调条：负重快速增减
+                    // 负重快捷微调
                     if exercise.weightKg > 0 {
                         HStack(spacing: 16) {
                             weightStepButton(delta: -2.5, label: "-2.5kg")
                             Text("\(formatWeight(editableWeightKg)) kg")
-                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                                .font(.system(size: 17, weight: .bold, design: .rounded))
                                 .foregroundStyle(MeeTheme.textPrimary)
-                                .frame(minWidth: 74)
+                                .frame(minWidth: 76)
                             weightStepButton(delta: 2.5, label: "+2.5kg")
                         }
-                        .padding(.vertical, 4)
+                        .padding(.vertical, 2)
                     }
 
-                    // 底部三联控制区（图 1 核心：左重置 + 中大圆环计时 + 右暂停/开练）
-                    HStack(spacing: 28) {
-                        // 重置按钮
-                        Button {
-                            remainingSeconds = exercise.restSeconds
-                            totalRestSeconds = max(exercise.restSeconds, 1)
-                            isTimerRunning = false
-                            isResting = false
-                        } label: {
-                            Image(systemName: "arrow.counterclockwise")
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(MeeTheme.brandBlue)
-                                .frame(width: 52, height: 52)
-                                .background(MeeTheme.softBlueFill)
-                                .clipShape(Circle())
-                        }
-
-                        // 超大圆环倒计时
-                        ZStack {
-                            Circle()
-                                .stroke(MeeTheme.softBlueFill, lineWidth: 8)
-                            Circle()
-                                .trim(from: 0, to: timerProgress)
-                                .stroke(MeeTheme.brandBlue, style: StrokeStyle(lineWidth: 8, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                                .animation(.linear(duration: 0.35), value: remainingSeconds)
-
-                            VStack(spacing: 2) {
-                                Text(formatTime(remainingSeconds))
-                                    .font(.system(size: 32, weight: .bold, design: .rounded))
-                                    .monospacedDigit()
-                                    .foregroundStyle(MeeTheme.textPrimary)
-                                Text(isResting ? "休息中" : "组间休息")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(MeeTheme.textSecondary)
-                            }
-                        }
-                        .frame(width: 122, height: 122)
-
-                        // 右侧主操作：暂停/继续计时
-                        Button {
-                            isTimerRunning.toggle()
-                            if isTimerRunning { isResting = true }
-                            syncLiveActivity()
-                        } label: {
-                            Image(systemName: isTimerRunning ? "pause.fill" : "play.fill")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 52, height: 52)
-                                .background(MeeTheme.brandBlue)
-                                .clipShape(Circle())
-                                .shadow(color: MeeTheme.brandBlue.opacity(0.35), radius: 8, y: 4)
-                        }
-                    }
-
-                    // 专业力量训练核心 CTA：完成本组并启动组间倒计时（同步灵动岛）
+                    // 唯一主 CTA：完成本组 → 自动切入组间休息态
                     Button {
                         completeCurrentSet()
                     } label: {
-                        Text(exercise.completedSets + 1 >= exercise.sets ? "完成最后一组" : "完成本组 · 开始 \(exercise.restSeconds)s 休息")
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 15)
-                            .background(MeeTheme.heroCardGradient)
-                            .clipShape(Capsule())
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 18))
+                            Text(exercise.completedSets + 1 >= exercise.sets ? "完成最后一组" : "完成本组 · 进入 \(exercise.restSeconds)s 休息")
+                                .font(.system(size: 17, weight: .bold, design: .rounded))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .background(MeeTheme.heroCardGradient)
+                        .clipShape(Capsule())
+                        .shadow(color: MeeTheme.brandBlue.opacity(0.32), radius: 12, y: 6)
                     }
                 }
                 .padding(.horizontal, 24)
@@ -246,7 +229,138 @@ struct WorkoutSessionView: View {
         }
     }
 
-    // MARK: - 动作完成庆祝态（1:1 复刻图 3 彩纸 + 实心亮蓝大卡片）
+    // MARK: - 状态 B：组间休息态（小人站立放松呼吸 + Mee 图 1 同款大圆环倒计时三联控制区）
+    private var restingContent: some View {
+        VStack(spacing: 0) {
+            topProgressBar
+
+            if let exercise = currentExercise {
+                Spacer(minLength: 10)
+
+                VStack(spacing: 8) {
+                    AITwinAvatarView(
+                        appearance: store.appearance,
+                        pose: .idle,
+                        size: 168,
+                        isAnimating: true
+                    )
+
+                    Text("下一组预告：第 \(min(exercise.completedSets + 1, exercise.sets)) / \(exercise.sets) 组 · \(exercise.name)")
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(MeeTheme.brandBlue)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(MeeTheme.softBlueFill)
+                        .clipShape(Capsule())
+                }
+
+                Spacer(minLength: 14)
+
+                // Mee 图 1 经典大圆环倒计时卡片（仅在休息时显示！）
+                VStack(spacing: 18) {
+                    Button {
+                        store.voiceEnabled.toggle()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: store.voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text(store.voiceEnabled ? "语音开" : "已静音")
+                                .font(.system(size: 12, weight: .bold))
+                        }
+                        .foregroundStyle(MeeTheme.brandBlue)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(MeeTheme.softBlueFill)
+                        .clipShape(Capsule())
+                    }
+
+                    VStack(spacing: 4) {
+                        Text("组间休息，调整呼吸")
+                            .font(.system(size: 25, weight: .bold, design: .rounded))
+                            .foregroundStyle(MeeTheme.textPrimary)
+                        Text("灵动岛已同步倒计时，锁屏也能看剩余秒数")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(MeeTheme.textSecondary)
+                    }
+
+                    // Mee 三联控制区：左重置 + 中大圆环 + 右暂停/继续
+                    HStack(spacing: 28) {
+                        Button {
+                            remainingSeconds = exercise.restSeconds
+                            totalRestSeconds = max(exercise.restSeconds, 1)
+                            isRestPaused = false
+                            syncLiveActivity()
+                        } label: {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(MeeTheme.brandBlue)
+                                .frame(width: 54, height: 54)
+                                .background(MeeTheme.softBlueFill)
+                                .clipShape(Circle())
+                        }
+
+                        ZStack {
+                            Circle()
+                                .stroke(MeeTheme.softBlueFill, lineWidth: 9)
+                            Circle()
+                                .trim(from: 0, to: timerProgress)
+                                .stroke(MeeTheme.brandBlue, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                                .animation(.linear(duration: 0.35), value: remainingSeconds)
+
+                            Text(formatTime(remainingSeconds))
+                                .font(.system(size: 36, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(MeeTheme.textPrimary)
+                        }
+                        .frame(width: 136, height: 136)
+
+                        Button {
+                            isRestPaused.toggle()
+                            syncLiveActivity()
+                        } label: {
+                            Image(systemName: isRestPaused ? "play.fill" : "pause.fill")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 54, height: 54)
+                                .background(MeeTheme.brandBlue)
+                                .clipShape(Circle())
+                                .shadow(color: MeeTheme.brandBlue.opacity(0.35), radius: 8, y: 4)
+                        }
+                    }
+
+                    // 跳过休息直接开练下一组
+                    Button {
+                        isResting = false
+                        isRestPaused = false
+                        syncLiveActivity()
+                    } label: {
+                        Text("跳过休息 · 直接开始下一组")
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .foregroundStyle(MeeTheme.brandBlue)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(MeeTheme.softBlueFill)
+                            .clipShape(Capsule())
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 22)
+                .padding(.bottom, 26)
+                .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: MeeTheme.sheetRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: MeeTheme.sheetRadius, style: .continuous)
+                        .stroke(MeeTheme.softBlueBorder, lineWidth: 1)
+                )
+                .shadow(color: MeeTheme.brandBlue.opacity(0.08), radius: 20, y: -4)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
+            }
+        }
+    }
+
+    // MARK: - 状态 C：动作完成庆祝态（图 3 彩纸 + 实心亮蓝大卡片）
     private var celebrationContent: some View {
         ZStack {
             VStack(spacing: 0) {
@@ -257,12 +371,12 @@ struct WorkoutSessionView: View {
                 AITwinAvatarView(
                     appearance: store.appearance,
                     pose: .celebrate,
-                    size: 220
+                    size: 220,
+                    isAnimating: true
                 )
 
                 Spacer()
 
-                // 底部实心亮蓝大卡片
                 VStack(spacing: 18) {
                     HStack(spacing: 5) {
                         Image(systemName: "speaker.wave.2.fill")
@@ -331,8 +445,8 @@ struct WorkoutSessionView: View {
             Text(label)
                 .font(.system(size: 13, weight: .bold, design: .rounded))
                 .foregroundStyle(MeeTheme.brandBlue)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 7)
                 .background(MeeTheme.softBlueFill)
                 .clipShape(Capsule())
         }
@@ -343,8 +457,8 @@ struct WorkoutSessionView: View {
         editableWeightKg = ex.weightKg
         remainingSeconds = ex.restSeconds
         totalRestSeconds = max(ex.restSeconds, 1)
-        isTimerRunning = false
         isResting = false
+        isRestPaused = false
         syncLiveActivity()
     }
 
@@ -354,17 +468,15 @@ struct WorkoutSessionView: View {
         store.completeOneSet(sessionId: sessionId, exerciseId: ex.id, actualWeightKg: editableWeightKg)
 
         if let updatedEx = currentExercise, updatedEx.isCompleted {
-            isTimerRunning = false
             isResting = false
+            isRestPaused = false
             LiveActivityManager.shared.endWorkoutActivity()
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
-                showCelebration = true
-            }
+            showCelebration = true
         } else {
             remainingSeconds = ex.restSeconds
             totalRestSeconds = max(ex.restSeconds, 1)
             isResting = true
-            isTimerRunning = true
+            isRestPaused = false
             syncLiveActivity()
         }
     }
@@ -375,12 +487,11 @@ struct WorkoutSessionView: View {
             showCelebration = false
             loadCurrentExerciseDefaults()
         } else {
-            // 训练结束，尝试写入 Apple Health（若已授权）
             if let session {
                 let totalVol = session.exercises.reduce(0) { $0 + $1.estimatedVolumeKg }
                 Task {
                     await HealthKitManager.shared.saveStrengthWorkout(
-                        durationMinutes: 35,
+                        durationMinutes: Double(session.estimatedMinutes),
                         estimatedCalories: max(180, totalVol * 0.08)
                     )
                 }
@@ -400,7 +511,7 @@ struct WorkoutSessionView: View {
             targetSpec: ex.targetSpecText,
             isResting: isResting,
             remainingSeconds: remainingSeconds,
-            isPaused: !isTimerRunning
+            isPaused: isRestPaused
         )
     }
 

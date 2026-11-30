@@ -57,14 +57,14 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: Package Simulator .zip (Appetize.io format)
+      - name: Stage Simulator .app for Appetize.io (no double-zip)
         run: |
-          cd build-sim/Build/Products/Debug-iphonesimulator
-          zip -r "${{ github.workspace }}/MeeFit-Simulator.zip" MeeFit.app
+          mkdir -p appetize-dist
+          cp -R build-sim/Build/Products/Debug-iphonesimulator/MeeFit.app appetize-dist/
 
       - name: Upload Simulator Artifact
         uses: actions/upload-artifact@v4
         with:
           name: MeeFit-Simulator-Appetize
-          path: MeeFit-Simulator.zip
+          path: appetize-dist
           retention-days: 14

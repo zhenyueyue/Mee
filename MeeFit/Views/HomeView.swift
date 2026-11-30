@@ -1,36 +1,46 @@
 import SwiftUI
 
-/// 首页时间线与场景选择气泡（1:1 复刻图 2 视觉结构与交互）
+/// 首页：每周 7 天计划日历 + 亮蓝主训练卡片 + 当日动作清单预览（延续 Mee 冰蓝视觉语言）
 struct HomeView: View {
     @Bindable var store: MeeFitStore
-    @State private var activeSession: WorkoutSessionPlan?
+    @State private var launchTarget: WorkoutLaunchTarget?
     @State private var showStreakSheet = false
     @State private var showProgressSheet = false
-    @State private var showChatSheet = false
     @State private var showCustomizeSheet = false
     @State private var showSettingsSheet = false
     @State private var hapticTrigger = 0
+
+    struct WorkoutLaunchTarget: Identifiable {
+        let id = UUID()
+        let sessionId: String
+        let startIndex: Int
+    }
 
     var body: some View {
         ZStack {
             MeeTheme.skyBackground.ignoresSafeArea()
 
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 18) {
+                VStack(spacing: 16) {
                     topBar
                     greetingHeader
+                    weeklyCalendarStrip
 
-                    if let primary = store.primarySession {
-                        primaryHeroCard(primary)
-                        modeSelectionBubble(primary)
+                    if let day = store.selectedDayPlan {
+                        if day.isRestDay {
+                            restDayCard(day)
+                        } else if let primary = day.primarySession {
+                            primaryHeroCard(primary)
+                            exerciseChecklistBubble(primary)
+
+                            // 当日次级训练卡片（如核心加练）
+                            ForEach(day.sessions.dropFirst()) { session in
+                                secondarySessionCard(session)
+                            }
+                        }
                     }
 
-                    // 次级训练模块卡片（对应图 2 底部露出的 Midday break 卡片）
-                    ForEach(store.plan.sessions.dropFirst()) { session in
-                        secondarySessionCard(session)
-                    }
-
-                    // 场景快捷入口：嫩绿身体趋势 & 形象定制
+                    // 底部场景入口：嫩绿身体进展 & AI 分身外观定制
                     quickSceneRow
                 }
                 .padding(.horizontal, 20)
@@ -39,8 +49,12 @@ struct HomeView: View {
             }
         }
         .sensoryFeedback(.selection, trigger: hapticTrigger)
-        .fullScreenCover(item: $activeSession) { session in
-            WorkoutSessionView(store: store, sessionId: session.id)
+        .fullScreenCover(item: $launchTarget) { target in
+            WorkoutSessionView(
+                store: store,
+                sessionId: target.sessionId,
+                initialExerciseIndex: target.startIndex
+            )
         }
         .sheet(isPresented: $showStreakSheet) {
             StreakSheetView(store: store)
@@ -48,10 +62,6 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showProgressSheet) {
             BodyProgressView(store: store)
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showChatSheet) {
-            ReflectChatView(store: store)
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showCustomizeSheet) {
@@ -64,7 +74,7 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - 顶栏（左侧火焰连胜胶囊 + 右侧对话/设置圆钮）
+    // MARK: - 顶栏（左侧火焰连胜胶囊 + 右侧 Agent 同步 / 设置圆钮）
     private var topBar: some View {
         HStack {
             Button {
@@ -82,49 +92,58 @@ struct HomeView: View {
                 .padding(.vertical, 9)
                 .background(Color.white)
                 .clipShape(Capsule())
-                .overlay(
-                    Capsule().stroke(MeeTheme.softBlueBorder, lineWidth: 1)
-                )
+                .overlay(Capsule().stroke(MeeTheme.softBlueBorder, lineWidth: 1))
                 .shadow(color: Color.black.opacity(0.04), radius: 6, y: 2)
             }
 
             Spacer()
 
             HStack(spacing: 10) {
-                circleIconButton(systemName: "envelope") {
-                    showChatSheet = true
+                Button {
+                    hapticTrigger += 1
+                    Task { await store.syncFromExternalAgent() }
+                } label: {
+                    Group {
+                        if store.isSyncingAgent {
+                            ProgressView().scaleEffect(0.8)
+                        } else {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(MeeTheme.brandBlue)
+                        }
+                    }
+                    .frame(width: 40, height: 40)
+                    .background(Color.white)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(MeeTheme.softBlueBorder, lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.04), radius: 6, y: 2)
                 }
-                circleIconButton(systemName: "hexagon") {
+
+                Button {
+                    hapticTrigger += 1
                     showSettingsSheet = true
+                } label: {
+                    Image(systemName: "hexagon")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(MeeTheme.textPrimary)
+                        .frame(width: 40, height: 40)
+                        .background(Color.white)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(MeeTheme.softBlueBorder, lineWidth: 1))
+                        .shadow(color: Color.black.opacity(0.04), radius: 6, y: 2)
                 }
             }
         }
     }
 
-    private func circleIconButton(systemName: String, action: @escaping () -> Void) -> some View {
-        Button {
-            hapticTrigger += 1
-            action()
-        } label: {
-            Image(systemName: systemName)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(MeeTheme.textPrimary)
-                .frame(width: 40, height: 40)
-                .background(Color.white)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(MeeTheme.softBlueBorder, lineWidth: 1))
-                .shadow(color: Color.black.opacity(0.04), radius: 6, y: 2)
-        }
-    }
-
-    // MARK: - 居中浅蓝问候语 + 外部 Agent 动态提示
+    // MARK: - 问候语与外部 Agent 版本提示
     private var greetingHeader: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 5) {
             Text(store.plan.greeting)
                 .font(.system(size: 16, weight: .semibold, design: .rounded))
                 .foregroundStyle(MeeTheme.greetingBlue)
 
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Image(systemName: "sparkles")
                     .font(.system(size: 11, weight: .bold))
                 Text("\(store.plan.updatedByAgent)：\(store.plan.agentNote)")
@@ -133,16 +152,57 @@ struct HomeView: View {
                     .multilineTextAlignment(.center)
             }
             .foregroundStyle(MeeTheme.textSecondary)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 8)
         }
-        .padding(.top, 4)
     }
 
-    // MARK: - 亮蓝渐变主训练卡片（对应图 2 Morning boost 卡片）
+    // MARK: - 本周 7 天可切换计划日历条（一 ~ 日）
+    private var weeklyCalendarStrip: some View {
+        HStack(spacing: 6) {
+            ForEach(store.plan.weeklyDays) { day in
+                let isSelected = (day.weekday == store.selectedWeekday)
+                Button {
+                    hapticTrigger += 1
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                        store.selectedWeekday = day.weekday
+                    }
+                } label: {
+                    VStack(spacing: 6) {
+                        Text(day.weekdayShort)
+                            .font(.system(size: 14, weight: isSelected ? .bold : .semibold, design: .rounded))
+                            .foregroundStyle(isSelected ? Color.white : MeeTheme.textPrimary)
+
+                        Circle()
+                            .fill(dotColor(for: day, isSelected: isSelected))
+                            .frame(width: 6, height: 6)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(isSelected ? MeeTheme.brandBlue : Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(isSelected ? Color.clear : MeeTheme.softBlueBorder, lineWidth: 1)
+                    )
+                    .shadow(color: isSelected ? MeeTheme.brandBlue.opacity(0.25) : Color.clear, radius: 6, y: 3)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func dotColor(for day: DailyWorkoutPlan, isSelected: Bool) -> Color {
+        if isSelected {
+            return day.isRestDay ? Color.white.opacity(0.75) : MeeTheme.ringYellow
+        }
+        return day.isRestDay ? MeeTheme.softBlueBorder : MeeTheme.brandBlue.opacity(0.75)
+    }
+
+    // MARK: - 亮蓝渐变主训练卡片
     private func primaryHeroCard(_ session: WorkoutSessionPlan) -> some View {
         Button {
             hapticTrigger += 1
-            activeSession = session
+            launchTarget = WorkoutLaunchTarget(sessionId: session.id, startIndex: 0)
         } label: {
             HStack(spacing: 14) {
                 ZStack {
@@ -166,7 +226,6 @@ struct HomeView: View {
 
                 Spacer()
 
-                // 右侧黄色高亮进度环（2/3 风格）
                 ZStack {
                     Circle()
                         .stroke(Color.white.opacity(0.28), lineWidth: 4.5)
@@ -184,64 +243,97 @@ struct HomeView: View {
             .padding(.vertical, 22)
             .background(MeeTheme.heroCardGradient)
             .clipShape(RoundedRectangle(cornerRadius: MeeTheme.cardRadius, style: .continuous))
-            .shadow(color: MeeTheme.brandBlue.opacity(0.32), radius: 18, y: 10)
+            .shadow(color: MeeTheme.brandBlue.opacity(0.3), radius: 18, y: 10)
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - 带向上尖角的白色弹出选择气泡（对应图 2 What position should we start in?）
-    private func modeSelectionBubble(_ session: WorkoutSessionPlan) -> some View {
+    // MARK: - 带尖角的当日动作清单卡片（取代原来的器械选择气泡）
+    private func exerciseChecklistBubble(_ session: WorkoutSessionPlan) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 顶部小尖角
             TrianglePointer()
                 .fill(Color.white)
-                .frame(width: 24, height: 12)
+                .frame(width: 24, height: 11)
                 .padding(.leading, 38)
                 .zIndex(1)
 
-            VStack(spacing: 14) {
-                Text(session.modeQuestion)
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
-                    .foregroundStyle(MeeTheme.textPrimary)
-                    .padding(.top, 4)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("今日安排动作")
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundStyle(MeeTheme.textPrimary)
+                    Spacer()
+                    Text("共 \(session.exercises.count) 个动作 · \(session.estimatedMinutes) 分钟")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(MeeTheme.textSecondary)
+                }
 
                 VStack(spacing: 10) {
-                    ForEach(session.modeOptions, id: \.self) { option in
-                        let isSelected = (session.selectedMode == option)
+                    ForEach(Array(session.exercises.enumerated()), id: \.element.id) { idx, ex in
                         Button {
                             hapticTrigger += 1
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                                store.selectMode(sessionId: session.id, mode: option)
-                            }
+                            launchTarget = WorkoutLaunchTarget(sessionId: session.id, startIndex: idx)
                         } label: {
-                            Text(option)
-                                .font(.system(size: 16, weight: .semibold, design: .rounded))
-                                .foregroundStyle(isSelected ? Color.white : MeeTheme.textPrimary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 16)
-                                .background(isSelected ? MeeTheme.brandBlue : MeeTheme.optionIdleBg)
-                                .clipShape(Capsule())
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    Circle()
+                                        .fill(ex.isCompleted ? MeeTheme.vitalityGreenSoft : MeeTheme.softBlueFill)
+                                        .frame(width: 34, height: 34)
+                                    if ex.isCompleted {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 13, weight: .bold))
+                                            .foregroundStyle(MeeTheme.vitalityGreen)
+                                    } else {
+                                        Text("\(idx + 1)")
+                                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                                            .foregroundStyle(MeeTheme.brandBlue)
+                                    }
+                                }
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(ex.name)
+                                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                                        .foregroundStyle(MeeTheme.textPrimary)
+                                    Text("\(ex.sets)组 · \(ex.targetSpecText)")
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(MeeTheme.textSecondary)
+                                }
+
+                                Spacer()
+
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(MeeTheme.textSecondary.opacity(0.6))
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .background(MeeTheme.optionIdleBg)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
                         .buttonStyle(.plain)
                     }
                 }
 
-                // 快捷开练按钮
                 Button {
                     hapticTrigger += 1
-                    activeSession = session
+                    let firstIncomplete = session.exercises.firstIndex(where: { !$0.isCompleted }) ?? 0
+                    launchTarget = WorkoutLaunchTarget(sessionId: session.id, startIndex: firstIncomplete)
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "play.fill")
                             .font(.system(size: 13))
-                        Text("立即开始今日训练")
-                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                        Text("开始今日训练")
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
                     }
-                    .foregroundStyle(MeeTheme.brandBlue)
-                    .padding(.top, 4)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(MeeTheme.brandBlue)
+                    .clipShape(Capsule())
                 }
+                .padding(.top, 2)
             }
-            .padding(22)
+            .padding(20)
             .background(Color.white)
             .clipShape(RoundedRectangle(cornerRadius: MeeTheme.cardRadius, style: .continuous))
             .overlay(
@@ -253,11 +345,46 @@ struct HomeView: View {
         .padding(.top, -4)
     }
 
-    // MARK: - 下方次级训练卡片（对应图 2 Midday break）
+    // MARK: - 休息日专属卡片（周三 / 周日）
+    private func restDayCard(_ day: DailyWorkoutPlan) -> some View {
+        VStack(spacing: 14) {
+            AITwinAvatarView(appearance: store.appearance, pose: .idle, size: 138)
+
+            HStack(spacing: 6) {
+                Image(systemName: "snowflake")
+                    .font(.system(size: 13, weight: .bold))
+                Text("\(day.dayLabel) · Agent 主动恢复日")
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+            }
+            .foregroundStyle(MeeTheme.brandBlue)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(MeeTheme.softBlueFill)
+            .clipShape(Capsule())
+
+            Text(day.restDayAdvice ?? "好好休息，让肌肉充分超量恢复。")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(MeeTheme.textSecondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+        }
+        .padding(.vertical, 24)
+        .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: MeeTheme.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: MeeTheme.cardRadius, style: .continuous)
+                .stroke(MeeTheme.softBlueBorder, lineWidth: 1)
+        )
+        .shadow(color: MeeTheme.brandBlue.opacity(0.06), radius: 14, y: 6)
+    }
+
+    // MARK: - 当日次级训练卡片
     private func secondarySessionCard(_ session: WorkoutSessionPlan) -> some View {
         Button {
             hapticTrigger += 1
-            activeSession = session
+            launchTarget = WorkoutLaunchTarget(sessionId: session.id, startIndex: 0)
         } label: {
             HStack(spacing: 14) {
                 ZStack {
@@ -299,7 +426,7 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - 底部场景入口卡片（嫩绿身体趋势 + AI 分身形象定制）
+    // MARK: - 底部场景入口卡片（嫩绿身体趋势 + AI 分身定制）
     private var quickSceneRow: some View {
         HStack(spacing: 12) {
             Button {
@@ -344,7 +471,7 @@ struct HomeView: View {
                             .foregroundStyle(MeeTheme.textSecondary)
                     }
                     Spacer(minLength: 0)
-                    AITwinAvatarView(appearance: store.appearance, pose: .idle, size: 54)
+                    AITwinAvatarView(appearance: store.appearance, pose: .idle, size: 54, isAnimating: false)
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)

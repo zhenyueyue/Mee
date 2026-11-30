@@ -5,11 +5,12 @@ import Observation
 @Observable
 final class MeeFitStore {
     var plan: AgentFitnessPlanPayload
+    /// 当前选中的星期几（1=周一 ... 7=周日）
+    var selectedWeekday: Int
     var appearance: TwinAppearance
     var agentConfig: ExternalAgentConfig
     var streakDays: Int = 5
     var streakCalendar: [StreakDayRecord]
-    var messages: [ChatMessage]
     var isSyncingAgent: Bool = false
     var voiceEnabled: Bool = true
     var healthKitAuthorized: Bool = false
@@ -18,7 +19,11 @@ final class MeeFitStore {
     private let configKey = "meefit.agentConfig.v1"
 
     init() {
-        self.plan = AgentPlanService.makeDefaultMockPlan()
+        self.plan = AgentPlanService.makeDefaultWeeklyMockPlan()
+
+        // 计算今天是星期几（将 Calendar 的 1=周日 转换为 1=周一...7=周日）
+        let sysWeekday = Calendar.current.component(.weekday, from: Date())
+        self.selectedWeekday = (sysWeekday == 1) ? 7 : (sysWeekday - 1)
 
         if let data = UserDefaults.standard.data(forKey: appearanceKey),
            let saved = try? JSONDecoder().decode(TwinAppearance.self, from: data) {
@@ -43,22 +48,19 @@ final class MeeFitStore {
             StreakDayRecord(id: "d6", weekdayLabel: "六", status: .pending),
             StreakDayRecord(id: "d7", weekdayLabel: "日", status: .pending)
         ]
-
-        self.messages = [
-            ChatMessage(
-                isFromUser: false,
-                text: "早安！外部 Agent 已根据你本周的恢复状态，把今天排成了「推日 · 胸/肩/三头」。",
-                planChangeBadge: "计划版本 v1.0-push-hypertrophy"
-            ),
-            ChatMessage(
-                isFromUser: false,
-                text: "开始前告诉我你的身体状态吧——比如「左肩有点紧」或「只有 30 分钟」，我可以立刻帮你调整今天的课表！"
-            )
-        ]
     }
 
-    var primarySession: WorkoutSessionPlan? {
-        plan.sessions.first
+    var selectedDayPlan: DailyWorkoutPlan? {
+        plan.weeklyDays.first(where: { $0.weekday == selectedWeekday }) ?? plan.weeklyDays.first
+    }
+
+    func session(byId sessionId: String) -> WorkoutSessionPlan? {
+        for day in plan.weeklyDays {
+            if let found = day.sessions.first(where: { $0.id == sessionId }) {
+                return found
+            }
+        }
+        return nil
     }
 
     func saveAppearance() {
@@ -73,40 +75,21 @@ final class MeeFitStore {
         }
     }
 
-    func selectMode(sessionId: String, mode: String) {
-        guard let idx = plan.sessions.firstIndex(where: { $0.id == sessionId }) else { return }
-        plan.sessions[idx].selectedMode = mode
-        // 根据选择的模式微调演示参数
-        if mode.contains("30分钟") {
-            for eIdx in plan.sessions[idx].exercises.indices {
-                plan.sessions[idx].exercises[eIdx].restSeconds = 45
-            }
-        } else if mode.contains("哑铃") {
-            for eIdx in plan.sessions[idx].exercises.indices {
-                if plan.sessions[idx].exercises[eIdx].name.contains("绳索") {
-                    plan.sessions[idx].exercises[eIdx].name = "仰卧哑铃臂屈伸"
-                }
-            }
-        }
-    }
-
     func completeOneSet(sessionId: String, exerciseId: String, actualWeightKg: Double) {
-        guard let sIdx = plan.sessions.firstIndex(where: { $0.id == sessionId }),
-              let eIdx = plan.sessions[sIdx].exercises.firstIndex(where: { $0.id == exerciseId }) else { return }
-
-        plan.sessions[sIdx].exercises[eIdx].weightKg = actualWeightKg
-        if plan.sessions[sIdx].exercises[eIdx].completedSets < plan.sessions[sIdx].exercises[eIdx].sets {
-            plan.sessions[sIdx].exercises[eIdx].completedSets += 1
+        for dIdx in plan.weeklyDays.indices {
+            guard let sIdx = plan.weeklyDays[dIdx].sessions.firstIndex(where: { $0.id == sessionId }),
+                  let eIdx = plan.weeklyDays[dIdx].sessions[sIdx].exercises.firstIndex(where: { $0.id == exerciseId }) else {
+                continue
+            }
+            plan.weeklyDays[dIdx].sessions[sIdx].exercises[eIdx].weightKg = actualWeightKg
+            if plan.weeklyDays[dIdx].sessions[sIdx].exercises[eIdx].completedSets < plan.weeklyDays[dIdx].sessions[sIdx].exercises[eIdx].sets {
+                plan.weeklyDays[dIdx].sessions[sIdx].exercises[eIdx].completedSets += 1
+            }
+            return
         }
     }
 
-    func resetExerciseSets(sessionId: String, exerciseId: String) {
-        guard let sIdx = plan.sessions.firstIndex(where: { $0.id == sessionId }),
-              let eIdx = plan.sessions[sIdx].exercises.firstIndex(where: { $0.id == exerciseId }) else { return }
-        plan.sessions[sIdx].exercises[eIdx].completedSets = 0
-    }
-
-    /// 手动触发同步外部 Agent 计划（或用 JSON 字符串直接热注入测试）
+    /// 主动从外部 Agent 拉取最新整周计划
     @MainActor
     func syncFromExternalAgent() async {
         isSyncingAgent = true
@@ -120,7 +103,7 @@ final class MeeFitStore {
         }
     }
 
-    /// 调试功能：直接粘贴外部 Agent 输出的 JSON 来即时修改 App 内容
+    /// 联调调试：直接粘贴外部 Agent 输出的 JSON 来即时覆盖本周计划
     func applyRawAgentJSON(_ jsonString: String) -> String? {
         guard let data = jsonString.data(using: .utf8) else { return "无效的 UTF-8 字符串" }
         let decoder = JSONDecoder()
@@ -132,39 +115,6 @@ final class MeeFitStore {
             return nil
         } catch {
             return "JSON 解析失败：\(error.localizedDescription)"
-        }
-    }
-
-    /// 在对话页发送消息给外部 Agent
-    @MainActor
-    func sendChatMessage(_ text: String) async {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-
-        messages.append(ChatMessage(isFromUser: true, text: trimmed))
-        isSyncingAgent = true
-        defer { isSyncingAgent = false }
-
-        do {
-            let result = try await AgentPlanService.shared.sendFeedbackToAgent(
-                message: trimmed,
-                currentPlan: plan,
-                config: agentConfig
-            )
-            if let updated = result.updatedPlan {
-                self.plan = updated
-            }
-            messages.append(
-                ChatMessage(
-                    isFromUser: false,
-                    text: result.replyText,
-                    planChangeBadge: result.planChangeBadge
-                )
-            )
-        } catch {
-            messages.append(
-                ChatMessage(isFromUser: false, text: "连接外部 Agent 失败：\(error.localizedDescription)")
-            )
         }
     }
 }
