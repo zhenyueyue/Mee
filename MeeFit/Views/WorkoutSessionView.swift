@@ -108,6 +108,8 @@ struct WorkoutSessionView: View {
                         size: 320,
                         fillStage: true,
                         isAnimating: true,
+                        videoName: exercise.videoName,
+                        videoUrl: exercise.videoUrl,
                         usdzModelName: exercise.usdzModelName,
                         mediaUrl: exercise.mediaUrl
                     )

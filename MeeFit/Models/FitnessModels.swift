@@ -64,9 +64,13 @@ struct ExerciseItem: Identifiable, Codable, Equatable {
     var tempoHint: String         // 动作节奏提示（如：下放 2s · 推起 1s）
     var coachingCue: String       // 动作要点提示
     var pose: TwinPose            // AI Twin 运动演示姿态
-    /// 扩展字段：外部 Agent 可指定自定义本地 .usdz 3D 骨骼模型名（无需改代码）
+    /// 扩展字段 1（最推荐）：本地循环动画 .mp4 文件名（放进 MeeFit/Resources/Videos/ 即可自动播放）
+    var videoName: String? = nil
+    /// 扩展字段 2（免发版无限扩展）：外部 Agent 直接下发的远程循环动画 .mp4 URL
+    var videoUrl: String? = nil
+    /// 扩展字段 3：本地 .usdz 真 3D 骨骼模型名
     var usdzModelName: String? = nil
-    /// 扩展字段：外部 Agent 可指定远程动作示范图/动图 URL（无限扩展动作库）
+    /// 扩展字段 4：外部 Agent 下发的远程动作示范图 URL
     var mediaUrl: String? = nil
     var completedSets: Int = 0
 

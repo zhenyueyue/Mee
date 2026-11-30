@@ -59,21 +59,50 @@ struct TwinAppearance: Codable, Equatable {
     }
 }
 
-/// 统一可扩展的 AI Twin 角色渲染器：
-/// - 3D `.usdz` 模式支持「仅水平面 360° 滑动旋转 + 偏离后一键回正」
-/// - 支持固定正方形尺寸或全宽大舞台模式（fillStage = true）
+/// 统一可扩展的 AI Twin 角色渲染器（渲染优先级）：
+/// 1. 本地 / 远程 `.mp4` 无缝循环动画（最精致、零穿模、外部 Agent 可通过 videoUrl 无限扩展）
+/// 2. 本地 `.usdz` 真 3D 骨骼模型（支持仅水平面 360° 滑动旋转 + 一键回正）
+/// 3. 远程 / 本地高清 3D 渲染静态图（自然呼吸微动效兜底）
 struct AITwinAvatarView: View {
     var appearance: TwinAppearance
     var pose: TwinPose = .idle
     var size: CGFloat = 180
     var fillStage: Bool = false
     var isAnimating: Bool = true
+    var videoName: String? = nil
+    var videoUrl: String? = nil
     var usdzModelName: String? = nil
     var mediaUrl: String? = nil
 
     @State private var yawRadians: Float = 0
     @State private var dragStartYaw: Float = 0
     @State private var isDragging: Bool = false
+
+    private var resolvedVideoURL: URL? {
+        // 1. 优先匹配本地专属动作视频（如 "bench_press.mp4"）
+        if let vName = videoName, !vName.isEmpty {
+            let clean = vName.replacingOccurrences(of: ".mp4", with: "")
+            if let local = Bundle.main.url(forResource: clean, withExtension: "mp4") {
+                return local
+            }
+        }
+        // 2. 兼容直接按 usdzModelName 同名放的 .mp4（方便平滑迁移）
+        if let uName = usdzModelName, !uName.isEmpty {
+            let clean = uName.replacingOccurrences(of: ".usdz", with: "")
+            if let local = Bundle.main.url(forResource: clean, withExtension: "mp4") {
+                return local
+            }
+        }
+        // 3. 外部 Agent 下发的远程循环动画 URL
+        if let remoteStr = videoUrl, !remoteStr.isEmpty, let url = URL(string: remoteStr) {
+            return url
+        }
+        // 4. 默认姿态同名本地视频（如 "twin_idle.mp4"）
+        if let fallbackLocal = Bundle.main.url(forResource: pose.assetName, withExtension: "mp4") {
+            return fallbackLocal
+        }
+        return nil
+    }
 
     private var resolvedUSDZName: String? {
         if let custom = usdzModelName, !custom.isEmpty {
@@ -90,7 +119,21 @@ struct AITwinAvatarView: View {
 
     var body: some View {
         Group {
-            if let usdz = resolvedUSDZName {
+            if let vURL = resolvedVideoURL {
+                LoopingVideoView(videoURL: vURL)
+                    .mask(
+                        RadialGradient(
+                            gradient: Gradient(stops: [
+                                .init(color: .black, location: 0.0),
+                                .init(color: .black, location: 0.80),
+                                .init(color: .clear, location: 1.0)
+                            ]),
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: (fillStage ? max(size, 300) : size) * 0.58
+                        )
+                    )
+            } else if let usdz = resolvedUSDZName {
                 ZStack(alignment: .topTrailing) {
                     USDZModelView(modelName: usdz, yawRadians: yawRadians)
                         .contentShape(Rectangle())
