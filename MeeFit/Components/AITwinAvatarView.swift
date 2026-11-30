@@ -72,11 +72,24 @@ struct AITwinAvatarView: View {
     var usdzModelName: String? = nil
     var mediaUrl: String? = nil
 
+    private var resolvedUSDZName: String? {
+        // 1. 优先使用外部 Agent 指定的专属动作模型（如 "bench_press"）
+        if let custom = usdzModelName, !custom.isEmpty {
+            let clean = custom.replacingOccurrences(of: ".usdz", with: "")
+            if Bundle.main.url(forResource: clean, withExtension: "usdz") != nil {
+                return clean
+            }
+        }
+        // 2. 其次自动探测与当前姿态同名的默认 3D 模型（如 "twin_squatting.usdz"）
+        if Bundle.main.url(forResource: pose.assetName, withExtension: "usdz") != nil {
+            return pose.assetName
+        }
+        return nil
+    }
+
     var body: some View {
         Group {
-            if let usdz = usdzModelName,
-               !usdz.isEmpty,
-               Bundle.main.url(forResource: usdz.replacingOccurrences(of: ".usdz", with: ""), withExtension: "usdz") != nil {
+            if let usdz = resolvedUSDZName {
                 USDZModelView(modelName: usdz)
                     .frame(width: size, height: size)
             } else if let urlStr = mediaUrl, let url = URL(string: urlStr) {
