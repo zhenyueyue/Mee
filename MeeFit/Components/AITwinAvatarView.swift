@@ -21,7 +21,7 @@ enum TwinPose: String, CaseIterable, Codable {
     }
 }
 
-/// AI Twin 外观定制配置（保留给未来真 3D 换装与个性化偏好扩展）
+/// AI Twin 外观定制配置
 struct TwinAppearance: Codable, Equatable {
     var skinToneIndex: Int = 1
     var bodyTypeIndex: Int = 0
@@ -45,12 +45,11 @@ struct TwinAppearance: Codable, Equatable {
         Color(hex: 0x343B44)
     ]
 
-    /// 穿搭色调微调（用于外观定制页实时预览差异化效果）
     var outfitHueRotation: Angle {
         switch outfitColorIndex {
-        case 1: return .degrees(-48)  // 薄荷绿系
-        case 2: return .degrees(145)  // 珊瑚橙系
-        case 3: return .degrees(0)    // 暗夜系（配合低饱和度）
+        case 1: return .degrees(-48)
+        case 2: return .degrees(145)
+        case 3: return .degrees(0)
         default: return .degrees(0)
         }
     }
@@ -61,26 +60,28 @@ struct TwinAppearance: Codable, Equatable {
 }
 
 /// 统一可扩展的 AI Twin 角色渲染器：
-/// 1. 若外部 Agent 指定了本地 .usdz 3D 骨骼模型 → 直接使用原生 SceneKit 真 3D 播放
-/// 2. 若外部 Agent 指定了远程 mediaUrl → 动态加载远程高清动作示范图（无限扩展动作库）
-/// 3. 默认加载内置 Mee 同款柔和 3D 黏土渲染角色素材 + 自然呼吸/发力微动效 + 边缘羽化融合
+/// - 3D `.usdz` 模式支持「仅水平面 360° 滑动旋转 + 偏离后一键回正」
+/// - 支持固定正方形尺寸或全宽大舞台模式（fillStage = true）
 struct AITwinAvatarView: View {
     var appearance: TwinAppearance
     var pose: TwinPose = .idle
     var size: CGFloat = 180
+    var fillStage: Bool = false
     var isAnimating: Bool = true
     var usdzModelName: String? = nil
     var mediaUrl: String? = nil
 
+    @State private var yawRadians: Float = 0
+    @State private var dragStartYaw: Float = 0
+    @State private var isDragging: Bool = false
+
     private var resolvedUSDZName: String? {
-        // 1. 优先使用外部 Agent 指定的专属动作模型（如 "bench_press"）
         if let custom = usdzModelName, !custom.isEmpty {
             let clean = custom.replacingOccurrences(of: ".usdz", with: "")
             if Bundle.main.url(forResource: clean, withExtension: "usdz") != nil {
                 return clean
             }
         }
-        // 2. 其次自动探测与当前姿态同名的默认 3D 模型（如 "twin_squatting.usdz"）
         if Bundle.main.url(forResource: pose.assetName, withExtension: "usdz") != nil {
             return pose.assetName
         }
@@ -90,8 +91,53 @@ struct AITwinAvatarView: View {
     var body: some View {
         Group {
             if let usdz = resolvedUSDZName {
-                USDZModelView(modelName: usdz)
-                    .frame(width: size, height: size)
+                ZStack(alignment: .topTrailing) {
+                    USDZModelView(modelName: usdz, yawRadians: yawRadians)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 4)
+                                .onChanged { value in
+                                    if !isDragging {
+                                        isDragging = true
+                                        dragStartYaw = yawRadians
+                                    }
+                                    // 仅水平方向控制 Y 轴旋转（约滑过 180pt 转 180°）
+                                    yawRadians = dragStartYaw + Float(value.translation.width) * 0.015
+                                }
+                                .onEnded { _ in
+                                    isDragging = false
+                                }
+                        )
+
+                    // 旋转偏离默认角度时，右上角浮现极简「回正」按钮
+                    if abs(yawRadians) > 0.12 {
+                        Button {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                                yawRadians = 0
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.counterclockwise")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text("回正")
+                                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                            }
+                            .foregroundStyle(MeeTheme.brandBlue)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.white.opacity(0.9))
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(MeeTheme.softBlueBorder, lineWidth: 1))
+                            .shadow(color: Color.black.opacity(0.06), radius: 4, y: 2)
+                        }
+                        .padding(.top, 8)
+                        .padding(.trailing, 14)
+                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                    }
+                }
+                .onChange(of: usdz) { _, _ in
+                    yawRadians = 0
+                }
             } else if let urlStr = mediaUrl, let url = URL(string: urlStr) {
                 AsyncImage(url: url) { phase in
                     switch phase {
@@ -105,38 +151,30 @@ struct AITwinAvatarView: View {
                 styledCharacterImage(Image(pose.assetName))
             }
         }
-        .frame(width: size, height: size)
+        .modifier(StageFrameModifier(fillStage: fillStage, size: size))
     }
 
     @ViewBuilder
     private func styledCharacterImage(_ image: Image) -> some View {
+        let effectiveSize = fillStage ? max(size, 280) : size
         TimelineView(.animation(paused: !isAnimating)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             let wave = isAnimating ? sin(t * 2.6) : 0
             let yOffset: CGFloat = {
                 switch pose {
-                case .celebrate: return CGFloat(-abs(wave)) * (size * 0.05)
-                case .squatting: return CGFloat(wave) * (size * 0.03)
-                case .pushing, .pulling: return CGFloat(wave) * (size * 0.02)
-                default: return CGFloat(wave) * (size * 0.015)
+                case .celebrate: return CGFloat(-abs(wave)) * (effectiveSize * 0.04)
+                case .squatting: return CGFloat(wave) * (effectiveSize * 0.025)
+                default: return CGFloat(wave) * (effectiveSize * 0.015)
                 }
             }()
-            let scaleAnim: CGFloat = {
-                switch pose {
-                case .pushing, .pulling, .core:
-                    return 1.0 + CGFloat(wave) * 0.022
-                default:
-                    return 1.0 + CGFloat(wave) * 0.01
-                }
-            }()
+            let scaleAnim: CGFloat = 1.0 + CGFloat(wave) * 0.015
 
             image
                 .resizable()
                 .scaledToFit()
                 .hueRotation(appearance.outfitHueRotation)
                 .saturation(appearance.outfitSaturation)
-                .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
-                // 柔和径向羽化遮罩，使 3D 图的浅冰蓝背景与 App 渐变背景无缝融合
+                .clipShape(RoundedRectangle(cornerRadius: effectiveSize * 0.22, style: .continuous))
                 .mask(
                     RadialGradient(
                         gradient: Gradient(stops: [
@@ -146,11 +184,24 @@ struct AITwinAvatarView: View {
                         ]),
                         center: .center,
                         startRadius: 0,
-                        endRadius: size * 0.56
+                        endRadius: effectiveSize * 0.56
                     )
                 )
                 .scaleEffect(scaleAnim)
                 .offset(y: yOffset)
+        }
+    }
+}
+
+private struct StageFrameModifier: ViewModifier {
+    let fillStage: Bool
+    let size: CGFloat
+
+    func body(content: Content) -> some View {
+        if fillStage {
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            content.frame(width: size, height: size)
         }
     }
 }

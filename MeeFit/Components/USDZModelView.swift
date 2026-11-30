@@ -2,15 +2,17 @@ import SwiftUI
 import SceneKit
 
 /// 生产级原生 SceneKit 3D 骨骼动作播放器：
-/// - 自动修正 Blender (Z-up) → SceneKit (Y-up) 坐标系，确保小人直立正面朝向用户
-/// - 保留完整 USDZ 骨骼层级与无限循环动画
+/// - 自动修正 Blender (Z-up) → SceneKit (Y-up) 坐标系
+/// - 锁定仅绕 Y 轴水平平面 360° 旋转（禁止上下乱翻），支持外部手势控制与一键平滑回正
 /// - 按真实世界 boundingSphere 自动计算相机距离与动态 zNear/zFar
 struct USDZModelView: UIViewRepresentable {
     let modelName: String
-    var allowsCameraControl: Bool = true
+    /// 水平旋转角度（弧度，0 为默认 3/4 正面视角）
+    var yawRadians: Float = 0
 
     final class Coordinator {
         var loadedModelName: String = ""
+        weak var turntableNode: SCNNode?
     }
 
     func makeCoordinator() -> Coordinator {
@@ -20,7 +22,8 @@ struct USDZModelView: UIViewRepresentable {
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView()
         view.backgroundColor = .clear
-        view.allowsCameraControl = allowsCameraControl
+        // 关闭自由乱翻相机，改为外层手势控制水平转台旋转
+        view.allowsCameraControl = false
         view.antialiasingMode = .multisampling4X
         view.autoenablesDefaultLighting = false
         view.loops = true
@@ -32,6 +35,12 @@ struct USDZModelView: UIViewRepresentable {
     func updateUIView(_ uiView: SCNView, context: Context) {
         if context.coordinator.loadedModelName != modelName {
             loadScene(into: uiView, coordinator: context.coordinator)
+        }
+        if let turntable = context.coordinator.turntableNode {
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = 0.12
+            turntable.eulerAngles.y = yawRadians
+            SCNTransaction.commit()
         }
     }
 
@@ -47,13 +56,19 @@ struct USDZModelView: UIViewRepresentable {
         let stageScene = SCNScene()
         stageScene.background.contents = UIColor.clear
 
-        // 将 Blender Z-up 坐标系转为 SceneKit Y-up（+Z 头顶转到 +Y，-Y 正脸转到 +Z 面向屏幕）
+        // 外层转台节点：只绕 Y 轴水平旋转
+        let turntableNode = SCNNode()
+        turntableNode.eulerAngles.y = yawRadians
+        coordinator.turntableNode = turntableNode
+
+        // 内层坐标系修正节点：Blender Z-up → SceneKit Y-up
         let orientNode = SCNNode()
         orientNode.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
         for child in loadedScene.rootNode.childNodes {
             orientNode.addChildNode(child)
         }
-        stageScene.rootNode.addChildNode(orientNode)
+        turntableNode.addChildNode(orientNode)
+        stageScene.rootNode.addChildNode(turntableNode)
 
         // 强制模型内所有骨骼动画无限循环播放
         orientNode.enumerateHierarchy { node, _ in
@@ -70,7 +85,11 @@ struct USDZModelView: UIViewRepresentable {
         let center = sphere.center
         let radius = max(sphere.radius, 0.005)
 
-        // 配置柔和棚拍三点光（还原 Mee 明亮柔和的 3D 黏土质感）
+        // 将转台旋转中心对齐角色水平中心，保证原地平稳转圈不偏心
+        orientNode.position = SCNVector3(-center.x, 0, -center.z)
+        let focusCenter = SCNVector3(0, center.y, 0)
+
+        // 柔和棚拍三点光
         let ambientNode = SCNNode()
         ambientNode.light = SCNLight()
         ambientNode.light?.type = .ambient
@@ -94,10 +113,10 @@ struct USDZModelView: UIViewRepresentable {
         fillLightNode.eulerAngles = SCNVector3(-Float.pi / 6, -Float.pi / 3, 0)
         stageScene.rootNode.addChildNode(fillLightNode)
 
-        // 拉近镜头让小人饱满占满上方展示区
-        let fovDegrees: CGFloat = 32
+        // 舒适构图距离：确保头顶与脚底完整不裁切且占比饱满
+        let fovDegrees: CGFloat = 34
         let fovRadians = Float(fovDegrees * .pi / 180.0)
-        let distance = (radius / sin(fovRadians * 0.5)) * 0.86
+        let distance = (radius / sin(fovRadians * 0.5)) * 0.96
 
         let cameraNode = SCNNode()
         let camera = SCNCamera()
@@ -106,13 +125,12 @@ struct USDZModelView: UIViewRepresentable {
         camera.zFar = max(50.0, Double(radius * 60.0))
         cameraNode.camera = camera
 
-        // 经典 3/4 正面微俯视视角
         cameraNode.position = SCNVector3(
-            center.x + distance * 0.20,
-            center.y + distance * 0.08,
-            center.z + distance
+            distance * 0.16,
+            focusCenter.y + distance * 0.06,
+            distance
         )
-        cameraNode.look(at: center)
+        cameraNode.look(at: focusCenter)
         stageScene.rootNode.addChildNode(cameraNode)
 
         view.scene = stageScene

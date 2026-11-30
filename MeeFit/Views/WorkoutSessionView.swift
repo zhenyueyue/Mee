@@ -94,56 +94,66 @@ struct WorkoutSessionView: View {
         .padding(.top, 8)
     }
 
-    // MARK: - 状态 A：正在做组（上方大尺寸小人动态动作演示，下方精简发力与记录栏，无倒计时干扰）
+    // MARK: - 状态 A：正在做组（全宽大舞台展示 3D 小人动态动作 + 下方精简记录栏）
     private var workingSetContent: some View {
         VStack(spacing: 0) {
             topProgressBar
 
             if let exercise = currentExercise {
-                Spacer(minLength: 8)
-
-                // 上半区大舞台：循环运动演示 + 肌群 & 节奏提示
-                VStack(spacing: 10) {
-                    Text(exercise.targetMuscle)
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundStyle(MeeTheme.brandBlue)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(MeeTheme.softBlueFill)
-                        .clipShape(Capsule())
-
+                // 全宽大舞台：占屏幕上半绝大部分空间，标签轻巧悬浮在角落与底边
+                ZStack {
                     AITwinAvatarView(
                         appearance: store.appearance,
                         pose: exercise.pose,
-                        size: 255,
+                        size: 320,
+                        fillStage: true,
                         isAnimating: true,
                         usdzModelName: exercise.usdzModelName,
                         mediaUrl: exercise.mediaUrl
                     )
-
-                    HStack(spacing: 6) {
-                        Image(systemName: "metronome.fill")
-                            .font(.system(size: 12))
-                        Text(exercise.tempoHint)
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    }
-                    .foregroundStyle(MeeTheme.textSecondary)
-                    .padding(.horizontal, 14)
                     .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.85))
-                    .clipShape(Capsule())
+
+                    // 左上角悬浮肌群胶囊
+                    VStack {
+                        HStack {
+                            Text(exercise.targetMuscle)
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                                .foregroundStyle(MeeTheme.brandBlue)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Color.white.opacity(0.88))
+                                .clipShape(Capsule())
+                                .overlay(Capsule().stroke(MeeTheme.softBlueBorder, lineWidth: 1))
+                            Spacer()
+                        }
+                        Spacer()
+                        // 底部居中悬浮节奏提示
+                        HStack(spacing: 6) {
+                            Image(systemName: "metronome.fill")
+                                .font(.system(size: 11))
+                            Text(exercise.tempoHint)
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        }
+                        .foregroundStyle(MeeTheme.textSecondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.88))
+                        .clipShape(Capsule())
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    .allowsHitTesting(false)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                Spacer(minLength: 14)
-
-                // 下半区精简发力记录卡片（不含倒计时环）
-                VStack(spacing: 16) {
+                // 下半区精简紧凑发力记录卡片
+                VStack(spacing: 12) {
                     HStack {
                         Text("第 \(min(exercise.completedSets + 1, exercise.sets)) / \(exercise.sets) 组")
-                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
                             .foregroundStyle(MeeTheme.brandBlue)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 4)
                             .background(MeeTheme.softBlueFill)
                             .clipShape(Capsule())
 
@@ -160,41 +170,39 @@ struct WorkoutSessionView: View {
                             }
                             .foregroundStyle(MeeTheme.brandBlue)
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
+                            .padding(.vertical, 4)
                             .background(MeeTheme.softBlueFill)
                             .clipShape(Capsule())
                         }
                     }
 
-                    VStack(spacing: 6) {
+                    VStack(spacing: 4) {
                         Text(exercise.name)
-                            .font(.system(size: 26, weight: .bold, design: .rounded))
+                            .font(.system(size: 23, weight: .bold, design: .rounded))
                             .foregroundStyle(MeeTheme.textPrimary)
                             .multilineTextAlignment(.center)
 
                         Text(exercise.targetSpecText)
-                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
                             .foregroundStyle(MeeTheme.textSecondary)
 
                         Text(exercise.coachingCue)
-                            .font(.system(size: 13))
+                            .font(.system(size: 12))
                             .foregroundStyle(MeeTheme.textSecondary)
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
-                            .padding(.top, 2)
                     }
 
                     // 负重快捷微调
                     if exercise.weightKg > 0 {
-                        HStack(spacing: 16) {
+                        HStack(spacing: 14) {
                             weightStepButton(delta: -2.5, label: "-2.5kg")
                             Text("\(formatWeight(editableWeightKg)) kg")
-                                .font(.system(size: 17, weight: .bold, design: .rounded))
+                                .font(.system(size: 16, weight: .bold, design: .rounded))
                                 .foregroundStyle(MeeTheme.textPrimary)
-                                .frame(minWidth: 76)
+                                .frame(minWidth: 72)
                             weightStepButton(delta: 2.5, label: "+2.5kg")
                         }
-                        .padding(.vertical, 2)
                     }
 
                     // 唯一主 CTA：完成本组 → 自动切入组间休息态
@@ -203,30 +211,30 @@ struct WorkoutSessionView: View {
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 18))
+                                .font(.system(size: 17))
                             Text(exercise.completedSets + 1 >= exercise.sets ? "完成最后一组" : "完成本组 · 进入 \(exercise.restSeconds)s 休息")
-                                .font(.system(size: 17, weight: .bold, design: .rounded))
+                                .font(.system(size: 16, weight: .bold, design: .rounded))
                         }
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
+                        .padding(.vertical, 14)
                         .background(MeeTheme.heroCardGradient)
                         .clipShape(Capsule())
-                        .shadow(color: MeeTheme.brandBlue.opacity(0.32), radius: 12, y: 6)
+                        .shadow(color: MeeTheme.brandBlue.opacity(0.32), radius: 10, y: 5)
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 20)
-                .padding(.bottom, 26)
+                .padding(.horizontal, 22)
+                .padding(.top, 16)
+                .padding(.bottom, 20)
                 .background(Color.white)
                 .clipShape(RoundedRectangle(cornerRadius: MeeTheme.sheetRadius, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: MeeTheme.sheetRadius, style: .continuous)
                         .stroke(MeeTheme.softBlueBorder, lineWidth: 1)
                 )
-                .shadow(color: MeeTheme.brandBlue.opacity(0.08), radius: 20, y: -4)
+                .shadow(color: MeeTheme.brandBlue.opacity(0.08), radius: 18, y: -4)
                 .padding(.horizontal, 16)
-                .padding(.bottom, 14)
+                .padding(.bottom, 10)
             }
         }
     }
