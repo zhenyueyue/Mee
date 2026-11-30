@@ -64,6 +64,10 @@ struct ExerciseItem: Identifiable, Codable, Equatable {
     var tempoHint: String         // 动作节奏提示（如：下放 2s · 推起 1s）
     var coachingCue: String       // 动作要点提示
     var pose: TwinPose            // AI Twin 运动演示姿态
+    /// 扩展字段：外部 Agent 可指定自定义本地 .usdz 3D 骨骼模型名（无需改代码）
+    var usdzModelName: String? = nil
+    /// 扩展字段：外部 Agent 可指定远程动作示范图/动图 URL（无限扩展动作库）
+    var mediaUrl: String? = nil
     var completedSets: Int = 0
 
     var isCompleted: Bool {

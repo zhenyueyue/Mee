@@ -48,6 +48,7 @@ struct AgentSettingsView: View {
                         agentEndpointCard
                         jsonInjectionCard
                         appleEcosystemCard
+                        versionFooter
                     }
                     .padding(.horizontal, 20)
                     .padding(.bottom, 32)
@@ -233,6 +234,15 @@ struct AgentSettingsView: View {
                 .stroke(MeeTheme.softBlueBorder, lineWidth: 1)
         )
         .shadow(color: MeeTheme.brandBlue.opacity(0.06), radius: 14, y: 6)
+    }
+
+    private var versionFooter: some View {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "2"
+        return Text("MeeFit v\(version) (Build \(build))")
+            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .foregroundStyle(MeeTheme.textSecondary.opacity(0.75))
+            .padding(.top, 4)
     }
 
     private func cardHeader(icon: String, title: String) -> some View {

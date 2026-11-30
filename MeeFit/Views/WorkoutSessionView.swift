@@ -116,7 +116,9 @@ struct WorkoutSessionView: View {
                         appearance: store.appearance,
                         pose: exercise.pose,
                         size: 255,
-                        isAnimating: true
+                        isAnimating: true,
+                        usdzModelName: exercise.usdzModelName,
+                        mediaUrl: exercise.mediaUrl
                     )
 
                     HStack(spacing: 6) {
