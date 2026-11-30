@@ -1,6 +1,6 @@
 import Foundation
 
-/// 外部 Agent 计划同步服务（纯接口拉取 + 完整一周 7 天专业分化模拟数据）
+/// 外部 Agent 计划同步服务（内置用户真实的 3 天哑铃专业上下肢分化课表 + 标准 REST 接口）
 final class AgentPlanService {
     static let shared = AgentPlanService()
     private init() {}
@@ -33,7 +33,7 @@ final class AgentPlanService {
         return try decoder.decode(AgentFitnessPlanPayload.self, from: data)
     }
 
-    // MARK: - 默认模拟数据：外部 Agent 排好的完整 7 天分化课表
+    // MARK: - 默认整周课表：Gemini 定制 3 天哑铃上下肢分化（一/三/五训练，二/四/六/日恢复）
     static func makeDefaultWeeklyMockPlan() -> AgentFitnessPlanPayload {
         let monday = DailyWorkoutPlan(
             id: "day-mon",
@@ -44,72 +44,81 @@ final class AgentPlanService {
             restDayAdvice: nil,
             sessions: [
                 WorkoutSessionPlan(
-                    id: "mon-push",
-                    title: "推日 · 胸 / 肩 / 三头",
-                    subtitle: "增肌分化 · 预计 45 分钟",
+                    id: "mon-upper-a",
+                    title: "上肢 A · 胸 / 背 / 肩 / 臂",
+                    subtitle: "哑铃分化 · 5 个动作 · 约 50 分钟",
                     iconName: "dumbbell.fill",
-                    estimatedMinutes: 45,
+                    estimatedMinutes: 50,
                     exercises: [
                         ExerciseItem(
-                            id: "mon-ex-1",
-                            name: "上斜哑铃卧推",
-                            targetMuscle: "胸大肌上束",
-                            sets: 4,
-                            reps: "8-10次",
-                            weightKg: 22.5,
+                            id: "ua-1",
+                            name: "平板哑铃卧推",
+                            targetMuscle: "胸大肌中束",
+                            sets: 3,
+                            reps: "8-12次（单手）",
+                            weightKg: 7.5,
                             rpeTarget: 8.0,
-                            restSeconds: 90,
-                            tempoHint: "下放 2s · 停顿 1s · 爆发推起",
-                            coachingCue: "凳面调至 30°，沉肩锁背，肘角保持约 45°。",
-                            pose: .pushing
+                            restSeconds: 150,
+                            tempoHint: "下放 2s · 底部微停 · 推起 1s",
+                            coachingCue: "参考单手 7.5–10 kg，沉肩收胛，肘角约 45° 不耸肩。",
+                            pose: .pushing,
+                            usdzModelName: "bench_press"
                         ),
                         ExerciseItem(
-                            id: "mon-ex-2",
-                            name: "坐姿哑铃推举",
+                            id: "ua-2",
+                            name: "单臂哑铃划船（手膝扶凳）",
+                            targetMuscle: "背阔肌 / 中背",
+                            sets: 3,
+                            reps: "8-12次/侧（单手）",
+                            weightKg: 10.0,
+                            rpeTarget: 8.0,
+                            restSeconds: 120,
+                            tempoHint: "向髋部后拉 1s · 夹背 · 慢放 2s",
+                            coachingCue: "参考单手 10–12.5 kg，背部平直，肘部贴身向后上方提拉。",
+                            pose: .pulling,
+                            usdzModelName: "one_arm_row"
+                        ),
+                        ExerciseItem(
+                            id: "ua-3",
+                            name: "坐姿哑铃推举（靠背 80°）",
                             targetMuscle: "三角肌前 / 中束",
                             sets: 3,
-                            reps: "10次",
-                            weightKg: 15,
+                            reps: "8-12次（单手）",
+                            weightKg: 5.0,
                             rpeTarget: 8.0,
-                            restSeconds: 75,
-                            tempoHint: "下放 2s · 垂直推起 1s",
-                            coachingCue: "核心收紧避免腰椎反弓，顶端保持肩胛稳定。",
-                            pose: .pushing
+                            restSeconds: 120,
+                            tempoHint: "垂直推起 1s · 控制下放 2s",
+                            coachingCue: "参考单手 5–7.5 kg，肘部略微前收 20°，核心收紧贴紧靠背。",
+                            pose: .pushing,
+                            usdzModelName: "shoulder_press"
                         ),
                         ExerciseItem(
-                            id: "mon-ex-3",
-                            name: "绳索下压",
-                            targetMuscle: "肱三头肌",
+                            id: "ua-4",
+                            name: "站姿哑铃弯举",
+                            targetMuscle: "肱二头肌",
                             sets: 3,
-                            reps: "12-15次",
-                            weightKg: 20,
-                            rpeTarget: 8.5,
-                            restSeconds: 60,
-                            tempoHint: "下压 1s · 顶峰收缩 1s · 慢回 2s",
-                            coachingCue: "大臂贴紧身体两侧固定，底端充分展开绳索。",
-                            pose: .pulling
-                        )
-                    ]
-                ),
-                WorkoutSessionPlan(
-                    id: "mon-core",
-                    title: "核心抗伸展加练",
-                    subtitle: "收尾核心 · 预计 10 分钟",
-                    iconName: "figure.core.training",
-                    estimatedMinutes: 10,
-                    exercises: [
+                            reps: "10-12次（单手）",
+                            weightKg: 5.0,
+                            rpeTarget: 8.0,
+                            restSeconds: 90,
+                            tempoHint: "弯举 1s · 顶峰挤压 · 慢放 2s",
+                            coachingCue: "参考单手 5 kg，大臂贴紧体侧固定，避免身体前后晃动借力。",
+                            pose: .pushing,
+                            usdzModelName: "bicep_curl"
+                        ),
                         ExerciseItem(
-                            id: "mon-core-1",
-                            name: "仰卧卷腹",
-                            targetMuscle: "腹直肌上束",
+                            id: "ua-5",
+                            name: "俯卧上斜反向飞鸟（30° 凳）",
+                            targetMuscle: "三角肌后束",
                             sets: 3,
-                            reps: "15次",
-                            weightKg: 0,
-                            rpeTarget: 7.5,
-                            restSeconds: 45,
-                            tempoHint: "卷起 1s · 顶峰呼气 · 慢放 2s",
-                            coachingCue: "下背紧贴垫面，用腹部折叠带动肩胛骨离地。",
-                            pose: .core
+                            reps: "12-15次（单手）",
+                            weightKg: 2.5,
+                            rpeTarget: 8.0,
+                            restSeconds: 90,
+                            tempoHint: "外展 1s · 顶峰停 1s · 慢回 2s",
+                            coachingCue: "参考单手 2–3 kg，胸贴 30° 斜凳，沉肩以肩后束发力向两侧打开。",
+                            pose: .pulling,
+                            usdzModelName: "reverse_fly"
                         )
                     ]
                 )
@@ -121,58 +130,9 @@ final class AgentPlanService {
             weekday: 2,
             weekdayShort: "二",
             dayLabel: "周二",
-            isRestDay: false,
-            restDayAdvice: nil,
-            sessions: [
-                WorkoutSessionPlan(
-                    id: "tue-pull",
-                    title: "拉日 · 背部 / 二头 / 后束",
-                    subtitle: "厚度与宽度 · 预计 45 分钟",
-                    iconName: "figure.strengthtraining.traditional",
-                    estimatedMinutes: 45,
-                    exercises: [
-                        ExerciseItem(
-                            id: "tue-ex-1",
-                            name: "高位下拉",
-                            targetMuscle: "背阔肌上外侧",
-                            sets: 4,
-                            reps: "10次",
-                            weightKg: 45,
-                            rpeTarget: 8.0,
-                            restSeconds: 90,
-                            tempoHint: "下拉 1s · 沉肩夹背 · 慢放 2s",
-                            coachingCue: "先下沉肩胛骨再屈肘拉向锁骨，避免手臂借力。",
-                            pose: .pulling
-                        ),
-                        ExerciseItem(
-                            id: "tue-ex-2",
-                            name: "坐姿划船",
-                            targetMuscle: "中下斜方 / 菱形肌",
-                            sets: 4,
-                            reps: "10-12次",
-                            weightKg: 40,
-                            rpeTarget: 8.0,
-                            restSeconds: 75,
-                            tempoHint: "后拉 1s · 夹背 1s · 控制回放 2s",
-                            coachingCue: "挺胸稳住躯干，肘部贴身向后拉至下腹两侧。",
-                            pose: .pulling
-                        ),
-                        ExerciseItem(
-                            id: "tue-ex-3",
-                            name: "哑铃交替弯举",
-                            targetMuscle: "肱二头肌",
-                            sets: 3,
-                            reps: "12次/侧",
-                            weightKg: 10,
-                            rpeTarget: 8.5,
-                            restSeconds: 60,
-                            tempoHint: "上举 1s · 旋外顶峰 · 下放 2s",
-                            coachingCue: "大臂固定在身体两侧，避免身体前后晃动借力。",
-                            pose: .pushing
-                        )
-                    ]
-                )
-            ]
+            isRestDay: true,
+            restDayAdvice: "上肢 A 练后恢复日：注意补充优质蛋白与睡眠，可做 10 分钟肩胸拉伸。",
+            sessions: []
         )
 
         let wednesday = DailyWorkoutPlan(
@@ -180,9 +140,89 @@ final class AgentPlanService {
             weekday: 3,
             weekdayShort: "三",
             dayLabel: "周三",
-            isRestDay: true,
-            restDayAdvice: "今日为 Agent 安排的主动恢复日：建议 20 分钟轻度散步或泡沫轴放松，保持 8 小时睡眠，不中断连胜。",
-            sessions: []
+            isRestDay: false,
+            restDayAdvice: nil,
+            sessions: [
+                WorkoutSessionPlan(
+                    id: "wed-lower-core",
+                    title: "下肢 + 核心力量",
+                    subtitle: "臀腿与稳定 · 5 个动作 · 约 55 分钟",
+                    iconName: "figure.walk",
+                    estimatedMinutes: 55,
+                    exercises: [
+                        ExerciseItem(
+                            id: "lc-1",
+                            name: "哑铃高脚杯深蹲",
+                            targetMuscle: "股四头肌 / 臀大肌",
+                            sets: 3,
+                            reps: "8-12次（单只）",
+                            weightKg: 15.0,
+                            rpeTarget: 8.0,
+                            restSeconds: 150,
+                            tempoHint: "下蹲 3s · 底部稳住 · 站起 1s",
+                            coachingCue: "参考单只 15–17.5 kg，双手托举哑铃于胸前，膝盖顺脚尖方向打开。",
+                            pose: .squatting,
+                            usdzModelName: "goblet_squat"
+                        ),
+                        ExerciseItem(
+                            id: "lc-2",
+                            name: "哑铃罗马尼亚硬拉（RDL）",
+                            targetMuscle: "腘绳肌 / 臀大肌",
+                            sets: 3,
+                            reps: "8-12次（单手）",
+                            weightKg: 10.0,
+                            rpeTarget: 8.0,
+                            restSeconds: 150,
+                            tempoHint: "屈髋推臀 3s · 夹臀起身 1s",
+                            coachingCue: "参考单手 10–12.5 kg，哑铃贴紧大腿前侧滑下，保持脊柱中立。",
+                            pose: .squatting,
+                            usdzModelName: "rdl"
+                        ),
+                        ExerciseItem(
+                            id: "lc-3",
+                            name: "保加利亚分腿蹲（后脚搭凳）",
+                            targetMuscle: "单侧臀腿力量",
+                            sets: 3,
+                            reps: "8-10次/侧（单手）",
+                            weightKg: 5.0,
+                            rpeTarget: 8.5,
+                            restSeconds: 120,
+                            tempoHint: "慢下 2s · 前脚跟稳推起身",
+                            coachingCue: "参考单手 5–7.5 kg，躯干微微前倾，重心稳压在前脚中后部。",
+                            pose: .squatting,
+                            usdzModelName: "split_squat"
+                        ),
+                        ExerciseItem(
+                            id: "lc-4",
+                            name: "哑铃臀推（上背靠凳）",
+                            targetMuscle: "臀大肌",
+                            sets: 3,
+                            reps: "10-12次（单只）",
+                            weightKg: 15.0,
+                            rpeTarget: 8.0,
+                            restSeconds: 120,
+                            tempoHint: "顶髋 1s · 顶峰夹臀 1s · 慢放 2s",
+                            coachingCue: "参考单只 15–20 kg 压于髋部，下巴微收，顶起时小腿垂直地面。",
+                            pose: .core,
+                            usdzModelName: "hip_thrust"
+                        ),
+                        ExerciseItem(
+                            id: "lc-5",
+                            name: "死虫式 或 平板支撑",
+                            targetMuscle: "深层核心 / 腹横肌",
+                            sets: 3,
+                            reps: "1 组（至力竭前保留 1-2 次）",
+                            weightKg: 0,
+                            rpeTarget: 7.5,
+                            restSeconds: 90,
+                            tempoHint: "全程匀速呼吸 · 保持骨盆稳定",
+                            coachingCue: "自重训练，死虫式保持下背紧贴地面，平板支撑避免塌腰。",
+                            pose: .core,
+                            usdzModelName: "plank"
+                        )
+                    ]
+                )
+            ]
         )
 
         let thursday = DailyWorkoutPlan(
@@ -190,58 +230,9 @@ final class AgentPlanService {
             weekday: 4,
             weekdayShort: "四",
             dayLabel: "周四",
-            isRestDay: false,
-            restDayAdvice: nil,
-            sessions: [
-                WorkoutSessionPlan(
-                    id: "thu-leg",
-                    title: "腿日 · 股四 / 臀腿力量",
-                    subtitle: "下肢主导 · 预计 50 分钟",
-                    iconName: "figure.walk",
-                    estimatedMinutes: 50,
-                    exercises: [
-                        ExerciseItem(
-                            id: "thu-ex-1",
-                            name: "高杠深蹲",
-                            targetMuscle: "股四头肌 / 臀大肌",
-                            sets: 4,
-                            reps: "6-8次",
-                            weightKg: 70,
-                            rpeTarget: 8.5,
-                            restSeconds: 120,
-                            tempoHint: "下蹲 3s · 底部稳住 · 爆发起身",
-                            coachingCue: "核心吸气绷紧，膝盖顺脚尖方向打开，蹲至大腿平行地面。",
-                            pose: .squatting
-                        ),
-                        ExerciseItem(
-                            id: "thu-ex-2",
-                            name: "罗马尼亚硬拉",
-                            targetMuscle: "腘绳肌 / 臀大肌",
-                            sets: 3,
-                            reps: "10次",
-                            weightKg: 60,
-                            rpeTarget: 8.0,
-                            restSeconds: 90,
-                            tempoHint: "屈髋 3s · 感受后链拉伸 · 夹臀起身",
-                            coachingCue: "保持脊柱中立，杠铃贴紧大腿前侧下放至膝下。",
-                            pose: .squatting
-                        ),
-                        ExerciseItem(
-                            id: "thu-ex-3",
-                            name: "保加利亚分腿蹲",
-                            targetMuscle: "单侧臀腿稳定",
-                            sets: 3,
-                            reps: "10次/侧",
-                            weightKg: 14,
-                            rpeTarget: 8.0,
-                            restSeconds: 75,
-                            tempoHint: "慢下 2s · 前脚跟发力起身",
-                            coachingCue: "躯干略微前倾，重心稳压在前脚掌中后部。",
-                            pose: .squatting
-                        )
-                    ]
-                )
-            ]
+            isRestDay: true,
+            restDayAdvice: "下肢练后恢复日：建议轻度散步 15–20 分钟促进腿部血液循环。",
+            sessions: []
         )
 
         let friday = DailyWorkoutPlan(
@@ -253,37 +244,81 @@ final class AgentPlanService {
             restDayAdvice: nil,
             sessions: [
                 WorkoutSessionPlan(
-                    id: "fri-upper",
-                    title: "上肢综合 · 泵感与细节",
-                    subtitle: "肩背雕刻 · 预计 40 分钟",
+                    id: "fri-upper-b",
+                    title: "上肢 B · 上胸 / 背 / 侧束 / 手臂",
+                    subtitle: "哑铃分化 · 5 个动作 · 约 45 分钟",
                     iconName: "flame.fill",
-                    estimatedMinutes: 40,
+                    estimatedMinutes: 45,
                     exercises: [
                         ExerciseItem(
-                            id: "fri-ex-1",
-                            name: "哑铃侧平举",
-                            targetMuscle: "三角肌中束",
-                            sets: 4,
-                            reps: "15次",
+                            id: "ub-1",
+                            name: "上斜哑铃卧推（靠背 30°）",
+                            targetMuscle: "胸大肌上束",
+                            sets: 3,
+                            reps: "8-12次（单手）",
                             weightKg: 7.5,
-                            rpeTarget: 8.5,
-                            restSeconds: 45,
-                            tempoHint: "上抬 1s · 略停 · 慢放 2s",
-                            coachingCue: "手肘微屈，向斜前方 30° 抬起至与肩同高即可。",
-                            pose: .pushing
+                            rpeTarget: 8.0,
+                            restSeconds: 150,
+                            tempoHint: "下放 2s · 爆发推起 1s",
+                            coachingCue: "参考单手 7.5–10 kg，靠背调至 30°，感受上胸充分拉伸与收缩。",
+                            pose: .pushing,
+                            usdzModelName: "incline_press"
                         ),
                         ExerciseItem(
-                            id: "fri-ex-2",
-                            name: "绳索面拉",
-                            targetMuscle: "三角肌后束 / 肩袖",
+                            id: "ub-2",
+                            name: "俯卧上斜划船（胸贴 30° 凳）",
+                            targetMuscle: "中背 / 背阔肌",
                             sets: 3,
-                            reps: "15次",
-                            weightKg: 15,
-                            rpeTarget: 7.5,
-                            restSeconds: 45,
-                            tempoHint: "后拉外旋 1s · 慢回 2s",
-                            coachingCue: "拉向眉心位置并顺势外旋手腕，强化肩关节稳定。",
-                            pose: .pulling
+                            reps: "10-12次（单手）",
+                            weightKg: 7.5,
+                            rpeTarget: 8.0,
+                            restSeconds: 120,
+                            tempoHint: "后拉夹背 1s · 慢放 2s",
+                            coachingCue: "参考单手 7.5–10 kg，胸紧贴斜凳消除腰部借力，专注背部收缩。",
+                            pose: .pulling,
+                            usdzModelName: "chest_supported_row"
+                        ),
+                        ExerciseItem(
+                            id: "ub-3",
+                            name: "哑铃侧平举",
+                            targetMuscle: "三角肌中束",
+                            sets: 3,
+                            reps: "12-15次（单手）",
+                            weightKg: 3.0,
+                            rpeTarget: 8.5,
+                            restSeconds: 90,
+                            tempoHint: "抬至肩高 1s · 控制慢放 2s",
+                            coachingCue: "参考单手 3–4 kg，手肘微屈向斜前方 30° 抬起，切忌耸肩。",
+                            pose: .pushing,
+                            usdzModelName: "lateral_raise"
+                        ),
+                        ExerciseItem(
+                            id: "ub-4",
+                            name: "仰卧哑铃臂屈伸（三头）",
+                            targetMuscle: "肱三头肌长头",
+                            sets: 3,
+                            reps: "10-15次（单手）",
+                            weightKg: 4.0,
+                            rpeTarget: 8.0,
+                            restSeconds: 90,
+                            tempoHint: "慢放至耳侧 2s · 伸肘发力 1s",
+                            coachingCue: "参考单手 4–5 kg，固定大臂角度不动，纯靠肘关节屈伸发力。",
+                            pose: .pushing,
+                            usdzModelName: "skull_crusher"
+                        ),
+                        ExerciseItem(
+                            id: "ub-5",
+                            name: "哑铃锤式弯举（二头 + 小臂）",
+                            targetMuscle: "肱肌 / 肱桡肌",
+                            sets: 2,
+                            reps: "10-12次（单手）",
+                            weightKg: 5.0,
+                            rpeTarget: 8.0,
+                            restSeconds: 90,
+                            tempoHint: "对握上举 1s · 控制下放 2s",
+                            coachingCue: "参考单手 5–6 kg，掌心相对中立握法，强化二头外侧与小臂握力。",
+                            pose: .pushing,
+                            usdzModelName: "bicep_curl"
                         )
                     ]
                 )
@@ -295,32 +330,9 @@ final class AgentPlanService {
             weekday: 6,
             weekdayShort: "六",
             dayLabel: "周六",
-            isRestDay: false,
-            restDayAdvice: nil,
-            sessions: [
-                WorkoutSessionPlan(
-                    id: "sat-core",
-                    title: "核心稳态 + Zone 2 有氧",
-                    subtitle: "心肺与核心 · 预计 30 分钟",
-                    iconName: "heart.circle.fill",
-                    estimatedMinutes: 30,
-                    exercises: [
-                        ExerciseItem(
-                            id: "sat-ex-1",
-                            name: "死虫式核心抗伸展",
-                            targetMuscle: "腹横肌 / 深层核心",
-                            sets: 3,
-                            reps: "12次/侧",
-                            weightKg: 0,
-                            rpeTarget: 7.0,
-                            restSeconds: 45,
-                            tempoHint: "缓慢交替伸展 3s · 保持呼吸",
-                            coachingCue: "腰部全程贴紧地面不留缝隙，控制对侧手脚伸展。",
-                            pose: .core
-                        )
-                    ]
-                )
-            ]
+            isRestDay: true,
+            restDayAdvice: "周末主动恢复日：可根据体感安排户外步行、拉伸或完全休息。",
+            sessions: []
         )
 
         let sunday = DailyWorkoutPlan(
@@ -329,16 +341,16 @@ final class AgentPlanService {
             weekdayShort: "日",
             dayLabel: "周日",
             isRestDay: true,
-            restDayAdvice: "周日完全休息，外部 Agent 将在今晚根据本周完成度自动生成下周渐进超负荷课表。",
+            restDayAdvice: "本周 3 次分化已完成，等待外部 Agent 根据训练日志更新下周目标重量。",
             sessions: []
         )
 
         return AgentFitnessPlanPayload(
-            planVersion: "v2.0-weekly-ppl",
-            updatedByAgent: "CoachAgent-Pro",
+            planVersion: "v2.1-gemini-dumbbell-3day",
+            updatedByAgent: "Gemini Coach",
             updatedAt: Date(),
-            greeting: "早安，按计划稳步推进！",
-            agentNote: "本周已按推/拉/休/腿/上肢/核心排好，周三与周日为恢复保护日。",
+            greeting: "早安，今天稳扎稳打！",
+            agentNote: "本周 3 天哑铃上下肢分化已就绪：周一上肢 A · 周三下肢核心 · 周五上肢 B。",
             weeklyDays: [monday, tuesday, wednesday, thursday, friday, saturday, sunday],
             strengthScoreDeltaPercent: 12.4,
             progressPoints: [
