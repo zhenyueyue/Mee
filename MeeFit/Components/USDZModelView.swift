@@ -2,8 +2,9 @@ import SwiftUI
 import SceneKit
 
 /// 生产级原生 SceneKit 3D 骨骼动作播放器：
-/// - 只要把 .usdz 放到 MeeFit/Resources/Models/ 并在动作里填 usdzModelName 即可自动播放
-/// - 支持切换动作自动刷新、骨骼动画无限循环、自动归一化尺寸与居中、Mee 同款柔和棚拍打光
+/// - 保留完整 USDZ 骨骼层级与无限循环动画
+/// - 按真实世界 boundingSphere 自动计算相机距离与动态 zNear/zFar（彻底杜绝近裁剪穿模）
+/// - 配置 Mee 同款柔和三点棚拍光
 struct USDZModelView: UIViewRepresentable {
     let modelName: String
     var allowsCameraControl: Bool = true
@@ -39,32 +40,14 @@ struct USDZModelView: UIViewRepresentable {
         coordinator.loadedModelName = modelName
 
         guard let url = Bundle.main.url(forResource: cleanName, withExtension: "usdz"),
-              let loadedScene = try? SCNScene(url: url, options: [.checkConsistency: true]) else {
+              let scene = try? SCNScene(url: url, options: [.checkConsistency: true]) else {
             return
         }
 
-        let stageScene = SCNScene()
-        stageScene.background.contents = UIColor.clear
-
-        // 容器节点：将任意单位（cm/m）导出的 3D 角色自动缩放到标准高度并脚底居中
-        let modelContainer = SCNNode()
-        for child in loadedScene.rootNode.childNodes {
-            modelContainer.addChildNode(child)
-        }
-
-        let (minVec, maxVec) = modelContainer.boundingBox
-        let rawHeight = max(maxVec.y - minVec.y, 0.001)
-        let targetHeight: Float = 1.65
-        let scaleFactor = targetHeight / rawHeight
-        modelContainer.scale = SCNVector3(scaleFactor, scaleFactor, scaleFactor)
-
-        let centerX = (minVec.x + maxVec.x) * 0.5 * scaleFactor
-        let centerZ = (minVec.z + maxVec.z) * 0.5 * scaleFactor
-        let bottomY = minVec.y * scaleFactor
-        modelContainer.position = SCNVector3(-centerX, -bottomY - targetHeight * 0.5, -centerZ)
+        scene.background.contents = UIColor.clear
 
         // 强制模型内所有骨骼动画无限循环播放
-        modelContainer.enumerateHierarchy { node, _ in
+        scene.rootNode.enumerateHierarchy { node, _ in
             for key in node.animationKeys {
                 if let player = node.animationPlayer(forKey: key) {
                     player.animation.repeatCount = .greatestFiniteMagnitude
@@ -72,41 +55,58 @@ struct USDZModelView: UIViewRepresentable {
                 }
             }
         }
-        stageScene.rootNode.addChildNode(modelContainer)
 
-        // 配置柔和棚拍三点光（还原 Mee 明亮柔和的 3D 黏土质感）
+        // 计算真实世界包围球（自动适配 0.01 厘米缩放或 1.0 米缩放）
+        let sphere = scene.rootNode.boundingSphere
+        let center = sphere.center
+        let radius = max(sphere.radius, 0.005)
+
+        // 配置柔和棚拍三点光
         let ambientNode = SCNNode()
         ambientNode.light = SCNLight()
         ambientNode.light?.type = .ambient
-        ambientNode.light?.intensity = 650
-        ambientNode.light?.color = UIColor(red: 0.94, green: 0.97, blue: 1.0, alpha: 1.0)
-        stageScene.rootNode.addChildNode(ambientNode)
+        ambientNode.light?.intensity = 720
+        ambientNode.light?.color = UIColor(red: 0.95, green: 0.98, blue: 1.0, alpha: 1.0)
+        scene.rootNode.addChildNode(ambientNode)
 
         let keyLightNode = SCNNode()
         keyLightNode.light = SCNLight()
         keyLightNode.light?.type = .directional
-        keyLightNode.light?.intensity = 900
+        keyLightNode.light?.intensity = 880
         keyLightNode.light?.castsShadow = false
         keyLightNode.eulerAngles = SCNVector3(-Float.pi / 4, Float.pi / 5, 0)
-        stageScene.rootNode.addChildNode(keyLightNode)
+        scene.rootNode.addChildNode(keyLightNode)
 
         let fillLightNode = SCNNode()
         fillLightNode.light = SCNLight()
         fillLightNode.light?.type = .directional
         fillLightNode.light?.intensity = 420
-        fillLightNode.light?.color = UIColor(red: 0.85, green: 0.94, blue: 1.0, alpha: 1.0)
+        fillLightNode.light?.color = UIColor(red: 0.86, green: 0.94, blue: 1.0, alpha: 1.0)
         fillLightNode.eulerAngles = SCNVector3(-Float.pi / 6, -Float.pi / 3, 0)
-        stageScene.rootNode.addChildNode(fillLightNode)
+        scene.rootNode.addChildNode(fillLightNode)
 
-        // 标准 3/4 正面微俯视镜头
+        // 按包围球半径精确推算相机距离与动态 zNear / zFar，确保全身居中完整入画
+        let fovDegrees: CGFloat = 34
+        let fovRadians = Float(fovDegrees * .pi / 180.0)
+        let distance = (radius / sin(fovRadians * 0.5)) * 1.18
+
         let cameraNode = SCNNode()
-        cameraNode.camera = SCNCamera()
-        cameraNode.camera?.fieldOfView = 36
-        cameraNode.position = SCNVector3(0, 0.15, 3.2)
-        cameraNode.look(at: SCNVector3(0, 0.0, 0))
-        stageScene.rootNode.addChildNode(cameraNode)
+        let camera = SCNCamera()
+        camera.fieldOfView = fovDegrees
+        camera.zNear = max(0.0002, Double(radius * 0.05))
+        camera.zFar = max(50.0, Double(radius * 60.0))
+        cameraNode.camera = camera
 
-        view.scene = stageScene
+        // 轻微 3/4 侧面微俯视视角（正面表情清晰，深蹲/平板支撑侧面幅度也清晰）
+        cameraNode.position = SCNVector3(
+            center.x + distance * 0.22,
+            center.y + distance * 0.14,
+            center.z + distance
+        )
+        cameraNode.look(at: center)
+        scene.rootNode.addChildNode(cameraNode)
+
+        view.scene = scene
         view.pointOfView = cameraNode
         view.isPlaying = true
     }
