@@ -121,18 +121,7 @@ struct AITwinAvatarView: View {
         Group {
             if let vURL = resolvedVideoURL {
                 LoopingVideoView(videoURL: vURL)
-                    .mask(
-                        RadialGradient(
-                            gradient: Gradient(stops: [
-                                .init(color: .black, location: 0.0),
-                                .init(color: .black, location: 0.80),
-                                .init(color: .clear, location: 1.0)
-                            ]),
-                            center: .center,
-                            startRadius: 0,
-                            endRadius: (fillStage ? max(size, 300) : size) * 0.58
-                        )
-                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             } else if let usdz = resolvedUSDZName {
                 ZStack(alignment: .topTrailing) {
                     USDZModelView(modelName: usdz, yawRadians: yawRadians)
